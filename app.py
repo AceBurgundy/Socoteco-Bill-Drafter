@@ -39,8 +39,6 @@ def git_push_all(commit_message: str, remote: str = "origin", branch: str = "mas
     subprocess.CalledProcessError
         Propagates any git command failure.
     """
-    return None
-
     def _run(*args: str) -> None:
         subprocess.run(
             ["git", *args],
@@ -48,10 +46,20 @@ def git_push_all(commit_message: str, remote: str = "origin", branch: str = "mas
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
         )
 
     # Stage all modifications (new, modified, deleted)
     _run("add", "-A")
+
+    # Check if there are staged changes before committing
+    status = subprocess.run(
+        ["git", "diff", "--cached", "--quiet"],
+        capture_output=True,
+    )
+    if status.returncode == 0:
+        print("No staged changes to commit.")
+        return
 
     # Commit with the provided message
     _run("commit", "-m", commit_message)
@@ -556,12 +564,22 @@ def main() -> None:
 
         removed_files: list[str] = cleanup_old_rates(target_months)
 
-        if added_months or removed_files:
+        git_status_check = subprocess.run(
+            ["git", "status", "--porcelain", "front-end/rates"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        has_pending_git_changes: bool = bool(git_status_check.stdout.strip())
+
+        if added_months or removed_files or has_pending_git_changes:
             commit_messages: list[str] = []
             if added_months:
                 commit_messages.append(f"Add new rates data for {', '.join(added_months)}")
             if removed_files:
                 commit_messages.append(f"Remove old rates: {', '.join(removed_files)}")
+            if not commit_messages and has_pending_git_changes:
+                commit_messages.append("Update front-end rates data")
             
             commit_message: str = " | ".join(commit_messages)
             
